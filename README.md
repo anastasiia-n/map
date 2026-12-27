@@ -1,17 +1,44 @@
-# Map Viewer
+# Map viewer
 
-Lightweight, offline-capable full-screen GeoJSON map viewer hosted on GitHub Pages with 1-tap **Open in Google Maps**, **Directions**, and **KML / GPX / GeoJSON** downloads.
+A static GeoJSON map viewer hosted on GitHub Pages. It loads pins from a GitHub Gist, opens them in Google Maps, caches viewed maps for offline use, and exports to KML, GPX, and GeoJSON.
 
 ## Usage
 
-Create a secret (or public) GitHub Gist containing a `.geojson` file, then open:
+Put a `.geojson` file in a secret or public GitHub Gist and open:
 
 ```text
 https://anastasiia-n.github.io/map/?gist=<GIST_ID>
 ```
 
-## Features
-- **Emoji & numbered pins:** Set `"emoji": "☕"` (or `"icon"` / `"marker-symbol"`) in any feature's `properties` to display an emoji on the pin, list badge, popup, and KML/GPX exports (falls back to `1`, `2`, `3` when omitted).
-- **1-tap Google Maps:** Every pin popup and list item has **Open in Google Maps** and **Directions** buttons, plus a **Route in Google Maps** button for 2–10 stops.
-- **Offline caching:** Opening a map once caches the app, pins/notes (`localStorage`), and viewed map tiles (Service Worker) so it keeps working with poor or no signal.
-- **Exports:** Download any map as `.kml` (Google My Maps / Organic Maps), `.gpx` (Organic Maps / OsmAnd), or `.geojson`.
+You can also pass a raw GeoJSON URL with `?url=<RAW_URL>` or open `https://anastasiia-n.github.io/map/` directly to paste a Gist link or revisit maps already cached on your device.
+
+## Pin properties
+
+Each GeoJSON `Point` feature reads these optional fields from `properties`:
+
+```json
+{
+  "type": "Feature",
+  "geometry": { "type": "Point", "coordinates": [2.2945, 48.8584] },
+  "properties": {
+    "title": "Eiffel Tower",
+    "emoji": "🗼",
+    "description": "Champ de Mars",
+    "category": "Landmark",
+    "marker-color": "#e74c3c",
+    "google_maps": "https://www.google.com/maps/search/?api=1&query=48.8584,2.2945"
+  }
+}
+```
+
+Pins without an `emoji` (or `icon` / `marker-symbol`) fall back to numbers. If `google_maps` is omitted, the viewer builds a Google Maps link from the pin's coordinates. When a map has between 2 and 10 pins, the toolbar also adds a link to open them as a route in Google Maps.
+
+## Offline use and downloads
+
+Opening a map once saves its pins in `localStorage` and caches the viewer and any OpenStreetMap tiles you look at through a service worker. Reopening the same URL works without a connection.
+
+The toolbar lets you download any map as `.kml` (for Google My Maps or Organic Maps), `.gpx` (for Organic Maps or OsmAnd), or `.geojson`.
+
+## License
+
+MIT

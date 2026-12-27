@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#1a73e8" />
+  <title>Map Viewer</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; height: 100%; width: 100%;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #f1f5f9;
+      overflow: hidden;
+    }
+    #map { width: 100%; height: 100%; }
+
+    /* Numbered teardrop pins */
+    .pin-marker {
+      width: 30px; height: 30px; border-radius: 50% 50% 50% 0;
+      transform: rotate(-45deg);
+      display: flex; align-items: center; justify-content: center;
+      border: 2px solid #fff;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+    }
+    .pin-marker span {
+      transform: rotate(45deg);
+      color: #fff; font-weight: 700; font-size: 13px; line-height: 1;
+    }
+
+    /* Popup card */
+    .leaflet-popup-content { margin: 12px 14px; }
+    .popup-card { min-width: 215px; max-width: 270px; }
+    .popup-card h3 { margin: 0 0 4px; font-size: 15px; color: #0f172a; }
+    .popup-cat {
+      display: inline-block; font-size: 11px; font-weight: 600;
+      padding: 2px 7px; border-radius: 999px;
+      background: #e2e8f0; color: #334155; margin-bottom: 6px;
+    }
+    .popup-card p { margin: 0 0 10px; font-size: 13px; color: #475569; line-height: 1.4; }
+    .popup-actions { display: flex; gap: 6px; }
+    .btn {
+      flex: 1; text-align: center; text-decoration: none;
+      padding: 8px 10px; border-radius: 8px; font-size: 12px; font-weight: 600;
+      display: inline-block; cursor: pointer; border: none;
+    }
+    .btn-primary { background: #1a73e8; color: #fff !important; }
+    .btn-primary:hover { background: #1557b0; }
+    .btn-secondary { background: #e8f0fe; color: #1a73e8 !important; }
+    .btn-secondary:hover { background: #d2e3fc; }
+
+    /* Floating panel (desktop) / collapsible bottom sheet (mobile) */
+    #panel {
+      position: fixed; top: 12px; right: 12px; z-index: 1000;
+      width: 310px; max-height: calc(100vh - 24px);
+      display: flex; flex-direction: column;
+      background: rgba(255, 255, 255, 0.96);
+      backdrop-filter: blur(10px);
+      border-radius: 14px;
+      box-shadow: 0 4px 24px rgba(15, 23, 42, 0.18);
+      overflow: hidden;
+    }
+    #panel-header {
+      padding: 12px 14px 10px;
+      border-bottom: 1px solid #e2e8f0;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      cursor: pointer; user-select: none;
+    }
+    #panel-title-wrap { min-width: 0; flex: 1; }
+    #map-title {
+      margin: 0; font-size: 15px; font-weight: 700; color: #0f172a;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    #status-line {
+      margin-top: 2px; font-size: 11px; color: #64748b;
+      display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+    }
+    .status-pill {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 1px 6px; border-radius: 999px; font-weight: 600; font-size: 10px;
+      background: #dcfce7; color: #166534;
+    }
+    .status-pill.offline { background: #fef3c7; color: #92400e; }
+    #toggle-btn {
+      background: #f1f5f9; border: none; border-radius: 8px;
+      width: 28px; height: 28px; cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      color: #475569; font-size: 14px; flex-shrink: 0;
+    }
+
+    #panel-body {
+      display: flex; flex-direction: column; overflow: hidden;
+      flex: 1; min-height: 0;
+    }
+    #panel.collapsed #panel-body { display: none; }
+
+    #toolbar {
+      padding: 8px 12px;
+      border-bottom: 1px solid #e2e8f0;
+      display: flex; flex-wrap: wrap; gap: 6px;
+      background: #f8fafc;
+    }
+    .tool-btn {
+      font-size: 11px; font-weight: 600;
+      padding: 5px 8px; border-radius: 7px;
+      border: 1px solid #cbd5e1; background: #fff; color: #334155;
+      cursor: pointer; text-decoration: none;
+      display: inline-flex; align-items: center; gap: 4px;
+    }
+    .tool-btn:hover { background: #f1f5f9; border-color: #94a3b8; }
+    .tool-btn.route {
+      background: #e8f0fe; border-color: #bfdbfe; color: #1a73e8;
+    }
+
+    #place-list {
+      overflow-y: auto; padding: 8px;
+      flex: 1; min-height: 0;
+    }
+    .place-item {
+      display: flex; align-items: flex-start; gap: 10px;
+      padding: 8px; border-radius: 10px; cursor: pointer;
+      border: 1px solid transparent;
+    }
+    .place-item:hover { background: #f8fafc; border-color: #e2e8f0; }
+    .badge {
+      width: 24px; height: 24px; border-radius: 50%; flex-shrink: 0;
+      color: #fff; font-size: 12px; font-weight: 700;
+      display: flex; align-items: center; justify-content: center;
+      margin-top: 1px;
+    }
+    .place-meta { flex: 1; min-width: 0; }
+    .place-title { font-size: 13px; font-weight: 600; color: #0f172a; }
+    .place-desc { font-size: 12px; color: #64748b; margin: 2px 0 5px; line-height: 1.35; }
+    .place-links { display: flex; gap: 10px; align-items: center; }
+    .place-link {
+      font-size: 11px; font-weight: 600; color: #1a73e8; text-decoration: none;
+    }
+    .place-link:hover { text-decoration: underline; }
+
+    /* Home / empty state */
+    .empty-box { padding: 12px 8px; font-size: 13px; color: #475569; }
+    .empty-box form { display: flex; gap: 6px; margin-top: 8px; }
+    .empty-box input {
+      flex: 1; padding: 7px 9px; border: 1px solid #cbd5e1;
+      border-radius: 8px; font-size: 12px; min-width: 0;
+    }
+    .recent-title {
+      margin: 14px 0 6px; font-size: 11px; font-weight: 700;
+      text-transform: uppercase; letter-spacing: 0.04em; color: #94a3b8;
+    }
+    .recent-link {
+      display: block; padding: 7px 9px; border-radius: 8px;
+      text-decoration: none; color: #0f172a; font-size: 12px; font-weight: 500;
+      background: #f8fafc; margin-bottom: 5px; border: 1px solid #e2e8f0;
+    }
+    .recent-link:hover { background: #eff6ff; border-color: #bfdbfe; }
+    .recent-sub { display: block; font-size: 10px; color: #64748b; margin-top: 2px; }
+
+    /* Locate me button */
+    #locate-btn {
+      position: fixed; bottom: 20px; left: 12px; z-index: 999;
+      background: #fff; border: 1px solid #cbd5e1; border-radius: 10px;
+      padding: 8px 11px; font-size: 12px; font-weight: 600; color: #334155;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.14); cursor: pointer;
+    }
+    #locate-btn:hover { background: #f8fafc; }
+
+    @media (max-width: 640px) {
+      #panel {
+        top: auto; bottom: 0; left: 0; right: 0; width: 100%;
+        max-height: 48vh; border-radius: 16px 16px 0 0;
+        padding-bottom: env(safe-area-inset-bottom);
+      }
+      #locate-btn { bottom: auto; top: 12px; right: 12px; left: auto; }
+    }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <button id="locate-btn" title="Show my location">◎ My location</button>
+
+  <div id="panel">
+    <div id="panel-header">
+      <div id="panel-title-wrap">
+        <h1 id="map-title">Map Viewer</h1>
+        <div id="status-line"></div>
+      </div>
+      <button id="toggle-btn" aria-label="Toggle list">▾</button>
+    </div>
+    <div id="panel-body">
+      <div id="toolbar" style="display:none;"></div>
+      <div id="place-list"></div>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    // Register offline Service Worker
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("./sw.js").catch(() => {});
+    }
+
+    const CACHE_PREFIX = "map_viewer_cache_v1:";
+    const RECENT_KEY = "map_viewer_recent_v1";
+
+    const panel = document.getElementById("panel");
+    const toggleBtn = document.getElementById("toggle-btn");
+    const titleEl = document.getElementById("map-title");
+    const statusEl = document.getElementById("status-line");
+    const toolbarEl = document.getElementById("toolbar");
+    const listEl = document.getElementById("place-list");
+
+    document.getElementById("panel-header").addEventListener("click", () => {
+      panel.classList.toggle("collapsed");
+      toggleBtn.textContent = panel.classList.contains("collapsed") ? "▴" : "▾";
+    });
+
+    const map = L.map("map", { zoomControl: true }).setView([48.8566, 2.3522], 4);
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 19,
+      attribution: "&copy; OpenStreetMap contributors"
+    }).addTo(map);
+
+    let userMarker = null;
+    document.getElementById("locate-btn").addEventListener("click", () => {
+      if (!navigator.geolocation) return alert("Geolocation is not supported by your browser.");
+      navigator.geolocation.getCurrentPosition(
+        pos => {
+          const { latitude, longitude } = pos.coords;
+          if (userMarker) map.removeLayer(userMarker);
+          userMarker = L.circleMarker([latitude, longitude], {
+            radius: 8, fillColor: "#1a73e8", color: "#fff", weight: 3, fillOpacity: 1
+          }).addTo(map).bindPopup("You are here");
+          map.setView([latitude, longitude], Math.max(map.getZoom(), 14), { animate: true });
+        },
+        () => alert("Could not get your location.")
+      );
+    });
+
+    function esc(s) {
+      return String(s || "").replace(/[&<>"']/g, c => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[c]));
+    }
+
+    function xmlEsc(s) {
+      return String(s || "").replace(/[&<>"']/g, c => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;"
+      }[c]));
+    }
+
+    function safeColor(c) {
+      return typeof c === "string" && /^#[0-9a-fA-F]{3,8}$/.test(c.trim()) ? c.trim() : "#1a73e8";
+    }
+
+    function safeHttpUrl(u) {
+      return typeof u === "string" && /^https?:\/\//i.test(u.trim()) ? u.trim() : "";
+    }
+
+    function hexToKmlColor(hex) {
+      let h = safeColor(hex).slice(1);
+      if (h.length === 3) h = h.split("").map(x => x + x).join("");
+      const r = h.slice(0, 2), g = h.slice(2, 4), b = h.slice(4, 6);
+      return `ff${b}${g}${r}`.toLowerCase();
+    }
+
+    function downloadFile(filename, content, mime) {
+      const blob = new Blob([content], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    function slugify(s) {
+      return (s || "map").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "map";
+    }
+
+    function toKml(title, points) {
+      const styles = new Map();
+      points.forEach(p => {
+        const key = p.color.replace("#", "");
+        if (!styles.has(key)) styles.set(key, hexToKmlColor(p.color));
+      });
+      const styleXml = [...styles.entries()].map(([id, kmlCol]) =>
+        `  <Style id="pin-${id}"><IconStyle><color>${kmlCol}</color><scale>1.1</scale><Icon><href>https://maps.google.com/mapfiles/kml/paddle/wht-blank.png</href></Icon></IconStyle></Style>`
+      ).join("\n");
+      const placemarks = points.map(p => `  <Placemark>
+    <name>${xmlEsc(p.title)}</name>
+    <description>${xmlEsc(p.desc + (p.gmapsUrl ? "\n" + p.gmapsUrl : ""))}</description>
+    <styleUrl>#pin-${p.color.replace("#", "")}</styleUrl>
+    <Point><coordinates>${p.lon},${p.lat},0</coordinates></Point>
+  </Placemark>`).join("\n");
+      return `<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2">
+<Document>
+  <name>${xmlEsc(title)}</name>
+${styleXml}
+${placemarks}
+</Document>
+</kml>`;
+    }
+
+    function toGpx(title, points) {
+      const wpts = points.map(p => `  <wpt lat="${p.lat}" lon="${p.lon}">
+    <name>${xmlEsc(p.title)}</name>
+    ${p.desc ? `<desc>${xmlEsc(p.desc)}</desc>` : ""}
+  </wpt>`).join("\n");
+      return `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="antigravity-map-viewer" xmlns="http://www.topografix.com/GPX/1/1">
+  <metadata><name>${xmlEsc(title)}</name></metadata>
+${wpts}
+</gpx>`;
+    }
+
+    let markersLayer = L.layerGroup().addTo(map);
+
+    function renderMap(title, geojson, meta = {}) {
+      titleEl.textContent = title || "Shared Map";
+      document.title = `${titleEl.textContent} — Map`;
+      markersLayer.clearLayers();
+      listEl.innerHTML = "";
+
+      const points = [];
+      (geojson.features || []).forEach((feat, idx) => {
+        if (!feat.geometry || feat.geometry.type !== "Point") return;
+        const [lon, lat] = feat.geometry.coordinates;
+        if (typeof lat !== "number" || typeof lon !== "number") return;
+        const props = feat.properties || {};
+        const num = points.length + 1;
+        const color = safeColor(props["marker-color"]);
+        const name = props.title || props.name || `Place ${num}`;
+        const desc = props.description || "";
+        const category = props.category || props.group || "";
+        const gmapsUrl = safeHttpUrl(props.google_maps) || `https://www.google.com/maps/search/?api=1&query=${lat},${lon}`;
+        const dirUrl = `https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}`;
+        points.push({ num, lat, lon, color, title: name, desc, category, gmapsUrl, dirUrl });
+      });
+
+      const statusBits = [`<span>${points.length} ${points.length === 1 ? "pin" : "pins"}</span>`];
+      if (meta.offline) {
+        statusBits.push(`<span class="status-pill offline">Offline copy</span>`);
+      } else if (meta.cached) {
+        statusBits.push(`<span class="status-pill">Saved offline ✓</span>`);
+      }
+      statusEl.innerHTML = statusBits.join("");
+
+      // Toolbar (downloads + Google Maps route)
+      toolbarEl.style.display = points.length ? "flex" : "none";
+      toolbarEl.innerHTML = "";
+      const baseName = slugify(title);
+
+      const addTool = (label, onClick) => {
+        const b = document.createElement("button");
+        b.className = "tool-btn";
+        b.textContent = label;
+        b.addEventListener("click", onClick);
+        toolbarEl.appendChild(b);
+      };
+      addTool("⬇ KML", () => downloadFile(`${baseName}.kml`, toKml(title, points), "application/vnd.google-earth.kml+xml"));
+      addTool("⬇ GPX", () => downloadFile(`${baseName}.gpx`, toGpx(title, points), "application/gpx+xml"));
+      addTool("⬇ GeoJSON", () => downloadFile(`${baseName}.geojson`, JSON.stringify(geojson, null, 2), "application/geo+json"));
+
+      if (points.length >= 2 && points.length <= 10) {
+        const routeUrl = "https://www.google.com/maps/dir/" + points.map(p => `${p.lat},${p.lon}`).join("/");
+        const a = document.createElement("a");
+        a.className = "tool-btn route";
+        a.href = routeUrl;
+        a.target = "_blank";
+        a.rel = "noopener";
+        a.textContent = "🗺 Route in Google Maps";
+        toolbarEl.appendChild(a);
+      }
+
+      const bounds = [];
+      points.forEach(p => {
+        const icon = L.divIcon({
+          className: "",
+          html: `<div class="pin-marker" style="background:${p.color}"><span>${p.num}</span></div>`,
+          iconSize: [30, 30],
+          iconAnchor: [15, 30],
+          popupAnchor: [0, -30]
+        });
+
+        const popupHtml = `
+          <div class="popup-card">
+            <h3>${p.num}. ${esc(p.title)}</h3>
+            ${p.category ? `<span class="popup-cat">${esc(p.category)}</span>` : ""}
+            ${p.desc ? `<p>${esc(p.desc)}</p>` : ""}
+            <div class="popup-actions">
+              <a class="btn btn-primary" href="${esc(p.gmapsUrl)}" target="_blank" rel="noopener">Open in Google Maps</a>
+              <a class="btn btn-secondary" href="${esc(p.dirUrl)}" target="_blank" rel="noopener">Directions</a>
+            </div>
+          </div>
+        `;
+
+        const marker = L.marker([p.lat, p.lon], { icon }).addTo(markersLayer).bindPopup(popupHtml);
+        bounds.push([p.lat, p.lon]);
+
+        const item = document.createElement("div");
+        item.className = "place-item";
+        item.innerHTML = `
+          <div class="badge" style="background:${p.color}">${p.num}</div>
+          <div class="place-meta">
+            <div class="place-title">${esc(p.title)}</div>
+            ${p.desc ? `<div class="place-desc">${esc(p.desc)}</div>` : ""}
+            <div class="place-links">
+              <a class="place-link" href="${esc(p.gmapsUrl)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">Open in Google Maps ↗</a>
+              <a class="place-link" href="${esc(p.dirUrl)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">Directions</a>
+            </div>
+          </div>
+        `;
+        item.addEventListener("click", () => {
+          map.setView([p.lat, p.lon], Math.max(map.getZoom(), 15), { animate: true });
+          marker.openPopup();
+        });
+        listEl.appendChild(item);
+      });
+
+      if (bounds.length === 1) {
+        map.setView(bounds[0], 15);
+      } else if (bounds.length > 1) {
+        map.fitBounds(bounds, { padding: [50, 50] });
+      }
+    }
+
+    function saveRecent(id, title, pinCount) {
+      try {
+        const list = JSON.parse(localStorage.getItem(RECENT_KEY) || "[]").filter(x => x.id !== id);
+        list.unshift({ id, title, pinCount, savedAt: Date.now() });
+        localStorage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, 15)));
+      } catch {}
+    }
+
+    function showHome() {
+      titleEl.textContent = "Map Viewer";
+      statusEl.innerHTML = "<span>Paste a GitHub Gist ID or URL</span>";
+      toolbarEl.style.display = "none";
+
+      let recentHtml = "";
+      try {
+        const recent = JSON.parse(localStorage.getItem(RECENT_KEY) || "[]");
+        if (recent.length) {
+          recentHtml = `<div class="recent-title">Saved offline on this device</div>` +
+            recent.map(r => `<a class="recent-link" href="?gist=${encodeURIComponent(r.id)}">${esc(r.title)}<span class="recent-sub">${r.pinCount} pins · cached offline</span></a>`).join("");
+        }
+      } catch {}
+
+      listEl.innerHTML = `
+        <div class="empty-box">
+          Open any <code>.geojson</code> GitHub Gist by adding <code>?gist=GIST_ID</code> to the URL, or paste one below:
+          <form id="gist-form">
+            <input id="gist-input" placeholder="Gist ID or https://gist.github.com/..." required />
+            <button class="btn btn-primary" style="flex:0 0 auto;" type="submit">Open</button>
+          </form>
+          ${recentHtml}
+        </div>
+      `;
+      document.getElementById("gist-form").addEventListener("submit", e => {
+        e.preventDefault();
+        const raw = document.getElementById("gist-input").value.trim();
+        const match = raw.match(/([a-f0-9]{16,40})/i);
+        const id = match ? match[1] : raw;
+        if (id) location.search = `?gist=${encodeURIComponent(id)}`;
+      });
+    }
+
+    async function loadGist(gistId) {
+      const cacheKey = CACHE_PREFIX + gistId;
+      let hadCache = false;
+      try {
+        const cached = JSON.parse(localStorage.getItem(cacheKey) || "null");
+        if (cached && cached.geojson) {
+          hadCache = true;
+          renderMap(cached.title, cached.geojson, { offline: !navigator.onLine, cached: true });
+        } else {
+          titleEl.textContent = "Loading map…";
+        }
+      } catch {
+        titleEl.textContent = "Loading map…";
+      }
+
+      try {
+        const resp = await fetch(`https://api.github.com/gists/${encodeURIComponent(gistId)}`);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const gist = await resp.json();
+        const files = Object.values(gist.files || {});
+        const file = files.find(f => /\.geojson$/i.test(f.filename)) || files[0];
+        if (!file) throw new Error("No files found in Gist");
+        const content = file.truncated && file.raw_url ? await (await fetch(file.raw_url)).text() : file.content;
+        const geojson = JSON.parse(content);
+        const title = gist.description || file.filename.replace(/\.geojson$/i, "");
+
+        try {
+          localStorage.setItem(cacheKey, JSON.stringify({ title, geojson, savedAt: Date.now() }));
+          saveRecent(gistId, title, (geojson.features || []).length);
+        } catch {}
+
+        renderMap(title, geojson, { cached: true, offline: false });
+      } catch (err) {
+        if (hadCache) {
+          // Already rendered offline copy cleanly
+          const cached = JSON.parse(localStorage.getItem(cacheKey));
+          renderMap(cached.title, cached.geojson, { offline: true });
+        } else {
+          titleEl.textContent = "Could not load map";
+          statusEl.innerHTML = `<span class="status-pill offline">Offline / Error</span>`;
+          listEl.innerHTML = `<div class="empty-box">Failed to fetch Gist <code>${esc(gistId)}</code> (${esc(err.message)}). Check your connection and reload.</div>`;
+        }
+      }
+    }
+
+    async function loadRawUrl(rawUrl) {
+      titleEl.textContent = "Loading map…";
+      try {
+        const resp = await fetch(rawUrl);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const geojson = await resp.json();
+        renderMap("Shared Map", geojson, { cached: false });
+      } catch (err) {
+        titleEl.textContent = "Could not load map";
+        listEl.innerHTML = `<div class="empty-box">Failed to fetch GeoJSON URL (${esc(err.message)}).</div>`;
+      }
+    }
+
+    // Route entry point
+    const params = new URLSearchParams(location.search);
+    const gistId = params.get("gist");
+    const rawUrl = params.get("url");
+
+    if (gistId) {
+      loadGist(gistId.trim());
+    } else if (rawUrl && safeHttpUrl(rawUrl)) {
+      loadRawUrl(rawUrl.trim());
+    } else if (location.hash.startsWith("#data=")) {
+      try {
+        const raw = decodeURIComponent(location.hash.slice("#data=".length)).replace(/^data:application\/json,/, "");
+        renderMap("Shared Map", JSON.parse(raw), {});
+      } catch {
+        showHome();
+      }
+    } else {
+      showHome();
+    }
+  </script>
+</body>
+</html>

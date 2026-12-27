@@ -17,9 +17,9 @@
     }
     #map { width: 100%; height: 100%; }
 
-    /* Numbered teardrop pins */
+    /* Numbered or emoji teardrop pins */
     .pin-marker {
-      width: 30px; height: 30px; border-radius: 50% 50% 50% 0;
+      width: 34px; height: 34px; border-radius: 50% 50% 50% 0;
       transform: rotate(-45deg);
       display: flex; align-items: center; justify-content: center;
       border: 2px solid #fff;
@@ -28,7 +28,9 @@
     .pin-marker span {
       transform: rotate(45deg);
       color: #fff; font-weight: 700; font-size: 13px; line-height: 1;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
     }
+    .pin-marker.has-emoji span { font-size: 16px; }
 
     /* Popup card */
     .leaflet-popup-content { margin: 12px 14px; }
@@ -125,11 +127,13 @@
     }
     .place-item:hover { background: #f8fafc; border-color: #e2e8f0; }
     .badge {
-      width: 24px; height: 24px; border-radius: 50%; flex-shrink: 0;
+      width: 26px; height: 26px; border-radius: 50%; flex-shrink: 0;
       color: #fff; font-size: 12px; font-weight: 700;
       display: flex; align-items: center; justify-content: center;
       margin-top: 1px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
     }
+    .badge.has-emoji { font-size: 14px; }
     .place-meta { flex: 1; min-width: 0; }
     .place-title { font-size: 13px; font-weight: 600; color: #0f172a; }
     .place-desc { font-size: 12px; color: #64748b; margin: 2px 0 5px; line-height: 1.35; }
@@ -259,6 +263,23 @@
       return typeof u === "string" && /^https?:\/\//i.test(u.trim()) ? u.trim() : "";
     }
 
+    function extractPinLabel(props) {
+      const candidates = [props.emoji, props.icon, props["marker-symbol"]];
+      for (const raw of candidates) {
+        if (typeof raw !== "string") continue;
+        const val = raw.trim();
+        if (!val) continue;
+        if (/[^\x00-\x7F]/.test(val) || val.length <= 2) {
+          if (typeof Intl !== "undefined" && Intl.Segmenter) {
+            const seg = [...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(val)];
+            if (seg.length) return seg[0].segment;
+          }
+          return val;
+        }
+      }
+      return "";
+    }
+
     function hexToKmlColor(hex) {
       let h = safeColor(hex).slice(1);
       if (h.length === 3) h = h.split("").map(x => x + x).join("");
@@ -292,7 +313,7 @@
         `  <Style id="pin-${id}"><IconStyle><color>${kmlCol}</color><scale>1.1</scale><Icon><href>https://maps.google.com/mapfiles/kml/paddle/wht-blank.png</href></Icon></IconStyle></Style>`
       ).join("\n");
       const placemarks = points.map(p => `  <Placemark>
-    <name>${xmlEsc(p.title)}</name>
+    <name>${xmlEsc(p.emoji ? `${p.emoji} ${p.title}` : p.title)}</name>
     <description>${xmlEsc(p.desc + (p.gmapsUrl ? "\n" + p.gmapsUrl : ""))}</description>
     <styleUrl>#pin-${p.color.replace("#", "")}</styleUrl>
     <Point><coordinates>${p.lon},${p.lat},0</coordinates></Point>
@@ -309,7 +330,7 @@ ${placemarks}
 
     function toGpx(title, points) {
       const wpts = points.map(p => `  <wpt lat="${p.lat}" lon="${p.lon}">
-    <name>${xmlEsc(p.title)}</name>
+    <name>${xmlEsc(p.emoji ? `${p.emoji} ${p.title}` : p.title)}</name>
     ${p.desc ? `<desc>${xmlEsc(p.desc)}</desc>` : ""}
   </wpt>`).join("\n");
       return `<?xml version="1.0" encoding="UTF-8"?>
@@ -335,12 +356,15 @@ ${wpts}
         const props = feat.properties || {};
         const num = points.length + 1;
         const color = safeColor(props["marker-color"]);
+        const pinLabel = extractPinLabel(props);
+        const isEmoji = /[^\x00-\x7F]/.test(pinLabel);
+        const emoji = isEmoji ? pinLabel : "";
         const name = props.title || props.name || `Place ${num}`;
         const desc = props.description || "";
         const category = props.category || props.group || "";
         const gmapsUrl = safeHttpUrl(props.google_maps) || `https://www.google.com/maps/search/?api=1&query=${lat},${lon}`;
         const dirUrl = `https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}`;
-        points.push({ num, lat, lon, color, title: name, desc, category, gmapsUrl, dirUrl });
+        points.push({ num, lat, lon, color, pinLabel: pinLabel || String(num), isEmoji, emoji, title: name, desc, category, gmapsUrl, dirUrl });
       });
 
       const statusBits = [`<span>${points.length} ${points.length === 1 ? "pin" : "pins"}</span>`];
@@ -382,15 +406,16 @@ ${wpts}
       points.forEach(p => {
         const icon = L.divIcon({
           className: "",
-          html: `<div class="pin-marker" style="background:${p.color}"><span>${p.num}</span></div>`,
-          iconSize: [30, 30],
-          iconAnchor: [15, 30],
-          popupAnchor: [0, -30]
+          html: `<div class="pin-marker${p.isEmoji ? " has-emoji" : ""}" style="background:${p.color}"><span>${esc(p.pinLabel)}</span></div>`,
+          iconSize: [34, 34],
+          iconAnchor: [17, 34],
+          popupAnchor: [0, -34]
         });
 
+        const headingPrefix = p.emoji ? `${esc(p.emoji)} ` : `${p.num}. `;
         const popupHtml = `
           <div class="popup-card">
-            <h3>${p.num}. ${esc(p.title)}</h3>
+            <h3>${headingPrefix}${esc(p.title)}</h3>
             ${p.category ? `<span class="popup-cat">${esc(p.category)}</span>` : ""}
             ${p.desc ? `<p>${esc(p.desc)}</p>` : ""}
             <div class="popup-actions">
@@ -406,7 +431,7 @@ ${wpts}
         const item = document.createElement("div");
         item.className = "place-item";
         item.innerHTML = `
-          <div class="badge" style="background:${p.color}">${p.num}</div>
+          <div class="badge${p.isEmoji ? " has-emoji" : ""}" style="background:${p.color}">${esc(p.pinLabel)}</div>
           <div class="place-meta">
             <div class="place-title">${esc(p.title)}</div>
             ${p.desc ? `<div class="place-desc">${esc(p.desc)}</div>` : ""}

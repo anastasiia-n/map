@@ -115,6 +115,10 @@
     .tool-btn.route {
       background: #e8f0fe; border-color: #bfdbfe; color: #1a73e8;
     }
+    .tool-btn.save {
+      background: #ecfdf5; border-color: #a7f3d0; color: #065f46;
+    }
+    .tool-btn.save:hover { background: #d1fae5; }
 
     #place-list {
       overflow-y: auto; padding: 8px;
@@ -367,18 +371,44 @@ ${wpts}
         points.push({ num, lat, lon, color, pinLabel: pinLabel || String(num), isEmoji, emoji, title: name, desc, category, gmapsUrl, dirUrl });
       });
 
-      const statusBits = [`<span>${points.length} ${points.length === 1 ? "pin" : "pins"}</span>`];
-      if (meta.offline) {
-        statusBits.push(`<span class="status-pill offline">Offline copy</span>`);
-      } else if (meta.cached) {
-        statusBits.push(`<span class="status-pill">Saved offline ✓</span>`);
-      }
-      statusEl.innerHTML = statusBits.join("");
+      const updateStatus = (saved, offline) => {
+        const statusBits = [`<span>${points.length} ${points.length === 1 ? "pin" : "pins"}</span>`];
+        if (offline) {
+          statusBits.push(`<span class="status-pill offline">Offline copy</span>`);
+        } else if (saved) {
+          statusBits.push(`<span class="status-pill">Saved offline ✓</span>`);
+        }
+        statusEl.innerHTML = statusBits.join("");
+      };
 
-      // Toolbar (downloads + Google Maps route)
+      let isSaved = Boolean(meta.cached);
+      updateStatus(isSaved, Boolean(meta.offline));
+
+      // Toolbar (offline save + downloads + Google Maps route)
       toolbarEl.style.display = points.length ? "flex" : "none";
       toolbarEl.innerHTML = "";
       const baseName = slugify(title);
+
+      if (meta.gistId) {
+        const saveBtn = document.createElement("button");
+        const syncSaveBtn = () => {
+          saveBtn.className = isSaved ? "tool-btn" : "tool-btn save";
+          saveBtn.textContent = isSaved ? "Remove offline" : "Save offline";
+        };
+        syncSaveBtn();
+        saveBtn.addEventListener("click", () => {
+          if (isSaved) {
+            removeMapOffline(meta.gistId);
+            isSaved = false;
+          } else {
+            saveMapOffline(meta.gistId, title, geojson, points.length);
+            isSaved = true;
+          }
+          syncSaveBtn();
+          updateStatus(isSaved, Boolean(meta.offline));
+        });
+        toolbarEl.appendChild(saveBtn);
+      }
 
       const addTool = (label, onClick) => {
         const b = document.createElement("button");
@@ -455,11 +485,20 @@ ${wpts}
       }
     }
 
-    function saveRecent(id, title, pinCount) {
+    function saveMapOffline(id, title, geojson, pinCount) {
       try {
+        localStorage.setItem(CACHE_PREFIX + id, JSON.stringify({ title, geojson, savedAt: Date.now() }));
         const list = JSON.parse(localStorage.getItem(RECENT_KEY) || "[]").filter(x => x.id !== id);
         list.unshift({ id, title, pinCount, savedAt: Date.now() });
         localStorage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, 15)));
+      } catch {}
+    }
+
+    function removeMapOffline(id) {
+      try {
+        localStorage.removeItem(CACHE_PREFIX + id);
+        const list = JSON.parse(localStorage.getItem(RECENT_KEY) || "[]").filter(x => x.id !== id);
+        localStorage.setItem(RECENT_KEY, JSON.stringify(list));
       } catch {}
     }
 
@@ -503,7 +542,7 @@ ${wpts}
         const cached = JSON.parse(localStorage.getItem(cacheKey) || "null");
         if (cached && cached.geojson) {
           hadCache = true;
-          renderMap(cached.title, cached.geojson, { offline: !navigator.onLine, cached: true });
+          renderMap(cached.title, cached.geojson, { gistId, offline: !navigator.onLine, cached: true });
         } else {
           titleEl.textContent = "Loading map…";
         }
@@ -522,17 +561,11 @@ ${wpts}
         const geojson = JSON.parse(content);
         const title = gist.description || file.filename.replace(/\.geojson$/i, "");
 
-        try {
-          localStorage.setItem(cacheKey, JSON.stringify({ title, geojson, savedAt: Date.now() }));
-          saveRecent(gistId, title, (geojson.features || []).length);
-        } catch {}
-
-        renderMap(title, geojson, { cached: true, offline: false });
+        renderMap(title, geojson, { gistId, cached: hadCache, offline: false });
       } catch (err) {
         if (hadCache) {
-          // Already rendered offline copy cleanly
           const cached = JSON.parse(localStorage.getItem(cacheKey));
-          renderMap(cached.title, cached.geojson, { offline: true });
+          renderMap(cached.title, cached.geojson, { gistId, cached: true, offline: true });
         } else {
           titleEl.textContent = "Could not load map";
           statusEl.innerHTML = `<span class="status-pill offline">Offline / Error</span>`;

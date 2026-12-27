@@ -1,4 +1,4 @@
-const APP_CACHE = "map-viewer-app-v6";
+const APP_CACHE = "map-viewer-app-v7";
 const TILE_CACHE = "map-viewer-tiles-v1";
 const MAX_TILES = 400;
 

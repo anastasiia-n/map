@@ -130,13 +130,13 @@
     }
     .sheet-handle {
       display: none; width: 36px; height: 4px; border-radius: 999px;
-      background: #cbd5e1; margin: 8px auto 2px;
+      background: #cbd5e1; margin: 8px auto 2px; flex-shrink: 0;
     }
     #panel-header {
       padding: 12px 14px 10px;
       border-bottom: 1px solid #e2e8f0;
       display: flex; align-items: center; justify-content: space-between; gap: 8px;
-      cursor: pointer; user-select: none;
+      cursor: pointer; user-select: none; flex-shrink: 0;
     }
     #panel-title-wrap { min-width: 0; flex: 1; }
     #map-title {
@@ -171,6 +171,7 @@
       padding: 8px 12px;
       border-bottom: 1px solid #e2e8f0;
       display: flex; align-items: center; gap: 6px;
+      flex-shrink: 0;
       overflow-x: auto; flex-wrap: nowrap;
       -webkit-overflow-scrolling: touch;
       scrollbar-width: none;

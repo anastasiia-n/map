@@ -926,6 +926,34 @@ ${wpts}
       });
     }
 
+    async function fetchGistGeoJson(gistId) {
+      const urlTitle = new URLSearchParams(location.search).get("title");
+      // Primary: raw Gist CDN (no 60 req/hr api.github.com rate limit)
+      try {
+        const rawResp = await fetch(`https://gist.githubusercontent.com/raw/${encodeURIComponent(gistId)}`);
+        if (rawResp.ok) {
+          const text = await rawResp.text();
+          const parsed = JSON.parse(text);
+          if (parsed && parsed.type === "FeatureCollection" && Array.isArray(parsed.features)) {
+            const title = urlTitle || parsed.title || parsed.name || "Shared Map";
+            return { title, geojson: parsed };
+          }
+        }
+      } catch {}
+
+      // Fallback: GitHub REST API (needed only for multi-file Gists where .geojson isn't first)
+      const resp = await fetch(`https://api.github.com/gists/${encodeURIComponent(gistId)}`);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const gist = await resp.json();
+      const files = Object.values(gist.files || {});
+      const file = files.find(f => /\.geojson$/i.test(f.filename)) || files[0];
+      if (!file) throw new Error("No files found in Gist");
+      const content = file.truncated && file.raw_url ? await (await fetch(file.raw_url)).text() : file.content;
+      const geojson = JSON.parse(content);
+      const title = urlTitle || geojson.title || geojson.name || gist.description || file.filename.replace(/\.geojson$/i, "");
+      return { title, geojson };
+    }
+
     async function loadGist(gistId) {
       const cacheKey = CACHE_PREFIX + gistId;
       let hadCache = false;
@@ -942,16 +970,7 @@ ${wpts}
       }
 
       try {
-        const resp = await fetch(`https://api.github.com/gists/${encodeURIComponent(gistId)}`);
-        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-        const gist = await resp.json();
-        const files = Object.values(gist.files || {});
-        const file = files.find(f => /\.geojson$/i.test(f.filename)) || files[0];
-        if (!file) throw new Error("No files found in Gist");
-        const content = file.truncated && file.raw_url ? await (await fetch(file.raw_url)).text() : file.content;
-        const geojson = JSON.parse(content);
-        const title = gist.description || file.filename.replace(/\.geojson$/i, "");
-
+        const { title, geojson } = await fetchGistGeoJson(gistId);
         renderMap(title, geojson, { gistId, cached: hadCache, offline: false });
       } catch (err) {
         if (hadCache) {

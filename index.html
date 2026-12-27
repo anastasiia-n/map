@@ -8,7 +8,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <style>
-    * { box-sizing: border-box; }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     html, body {
       margin: 0; padding: 0; height: 100%; width: 100%;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -32,10 +32,28 @@
     }
     .pin-marker.has-emoji span { font-size: 16px; }
 
+    /* Live GPS blue dot */
+    .gps-dot {
+      width: 16px; height: 16px; border-radius: 50%;
+      background: #1a73e8; border: 3px solid #fff;
+      box-shadow: 0 0 0 4px rgba(26, 115, 232, 0.25), 0 2px 6px rgba(0, 0, 0, 0.3);
+      animation: gps-pulse 2s infinite;
+    }
+    @keyframes gps-pulse {
+      0% { box-shadow: 0 0 0 2px rgba(26, 115, 232, 0.4), 0 2px 6px rgba(0, 0, 0, 0.3); }
+      70% { box-shadow: 0 0 0 12px rgba(26, 115, 232, 0), 0 2px 6px rgba(0, 0, 0, 0.3); }
+      100% { box-shadow: 0 0 0 2px rgba(26, 115, 232, 0), 0 2px 6px rgba(0, 0, 0, 0.3); }
+    }
+
     /* Popup card */
     .leaflet-popup-content { margin: 12px 14px; }
-    .popup-card { min-width: 215px; max-width: 270px; }
-    .popup-card h3 { margin: 0 0 4px; font-size: 15px; color: #0f172a; }
+    .popup-card { min-width: 210px; max-width: 255px; }
+    .popup-header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+    .popup-card h3 { margin: 0; font-size: 15px; color: #0f172a; line-height: 1.25; }
+    .popup-dist {
+      font-size: 11px; font-weight: 600; color: #1a73e8;
+      white-space: nowrap; flex-shrink: 0;
+    }
     .popup-cat {
       display: inline-block; font-size: 11px; font-weight: 600;
       padding: 2px 7px; border-radius: 999px;
@@ -45,24 +63,74 @@
     .popup-actions { display: flex; gap: 6px; }
     .btn {
       flex: 1; text-align: center; text-decoration: none;
-      padding: 8px 10px; border-radius: 8px; font-size: 12px; font-weight: 600;
-      display: inline-block; cursor: pointer; border: none;
+      padding: 10px 10px; border-radius: 9px; font-size: 12px; font-weight: 600;
+      display: inline-flex; align-items: center; justify-content: center;
+      min-height: 38px; cursor: pointer; border: none;
     }
     .btn-primary { background: #1a73e8; color: #fff !important; }
     .btn-primary:hover { background: #1557b0; }
     .btn-secondary { background: #e8f0fe; color: #1a73e8 !important; }
     .btn-secondary:hover { background: #d2e3fc; }
 
+    /* Floating map controls (GPS + Fit all) */
+    #map-controls {
+      position: fixed; bottom: 24px; left: 12px; z-index: 999;
+      display: flex; flex-direction: column; gap: 8px; align-items: flex-start;
+    }
+    .gps-group {
+      display: inline-flex; align-items: center;
+      background: #fff; border: 1px solid #cbd5e1; border-radius: 11px;
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.16);
+      overflow: hidden;
+    }
+    .map-ctrl-btn {
+      background: #fff; border: 1px solid #cbd5e1; border-radius: 11px;
+      min-height: 40px; padding: 0 12px;
+      font-size: 13px; font-weight: 600; color: #1e293b;
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.16);
+      cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+    }
+    .gps-group .map-ctrl-btn {
+      border: none; border-radius: 0; box-shadow: none;
+    }
+    .map-ctrl-btn:hover { background: #f8fafc; }
+    .map-ctrl-btn.active { background: #eff6ff; color: #1a73e8; }
+    #gps-stop-btn {
+      display: none; border: none; border-left: 1px solid #dbeafe;
+      background: #eff6ff; color: #475569;
+      min-height: 40px; width: 34px; font-size: 15px; cursor: pointer;
+    }
+    #gps-stop-btn:hover { background: #dbeafe; color: #0f172a; }
+    .gps-indicator {
+      width: 8px; height: 8px; border-radius: 50%; background: #1a73e8;
+      display: inline-block;
+    }
+
+    /* Toast notification */
+    #toast {
+      position: fixed; top: 14px; left: 50%; transform: translateX(-50%);
+      z-index: 1200; background: #0f172a; color: #fff;
+      padding: 8px 14px; border-radius: 999px; font-size: 12px; font-weight: 500;
+      box-shadow: 0 4px 16px rgba(15, 23, 42, 0.25);
+      opacity: 0; pointer-events: none; transition: opacity 0.2s ease;
+      max-width: calc(100vw - 32px); text-align: center;
+    }
+    #toast.show { opacity: 1; }
+
     /* Floating panel (desktop) / collapsible bottom sheet (mobile) */
     #panel {
       position: fixed; top: 12px; right: 12px; z-index: 1000;
-      width: 310px; max-height: calc(100vh - 24px);
+      width: 320px; max-height: calc(100vh - 24px);
       display: flex; flex-direction: column;
-      background: rgba(255, 255, 255, 0.96);
+      background: rgba(255, 255, 255, 0.97);
       backdrop-filter: blur(10px);
-      border-radius: 14px;
+      border-radius: 16px;
       box-shadow: 0 4px 24px rgba(15, 23, 42, 0.18);
       overflow: hidden;
+    }
+    .sheet-handle {
+      display: none; width: 36px; height: 4px; border-radius: 999px;
+      background: #cbd5e1; margin: 8px auto 2px;
     }
     #panel-header {
       padding: 12px 14px 10px;
@@ -86,10 +154,10 @@
     }
     .status-pill.offline { background: #fef3c7; color: #92400e; }
     #toggle-btn {
-      background: #f1f5f9; border: none; border-radius: 8px;
-      width: 28px; height: 28px; cursor: pointer;
+      background: #f1f5f9; border: none; border-radius: 9px;
+      width: 34px; height: 34px; cursor: pointer;
       display: flex; align-items: center; justify-content: center;
-      color: #475569; font-size: 14px; flex-shrink: 0;
+      color: #475569; font-size: 15px; flex-shrink: 0;
     }
 
     #panel-body {
@@ -98,98 +166,123 @@
     }
     #panel.collapsed #panel-body { display: none; }
 
+    /* Compact single-row scrollable toolbar */
     #toolbar {
       padding: 8px 12px;
       border-bottom: 1px solid #e2e8f0;
-      display: flex; flex-wrap: wrap; gap: 6px;
+      display: flex; align-items: center; gap: 6px;
+      overflow-x: auto; flex-wrap: nowrap;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
       background: #f8fafc;
     }
+    #toolbar::-webkit-scrollbar { display: none; }
+
     .tool-btn {
-      font-size: 11px; font-weight: 600;
-      padding: 5px 8px; border-radius: 7px;
+      font-size: 12px; font-weight: 600;
+      min-height: 34px; padding: 0 10px; border-radius: 8px;
       border: 1px solid #cbd5e1; background: #fff; color: #334155;
       cursor: pointer; text-decoration: none;
       display: inline-flex; align-items: center; gap: 4px;
+      white-space: nowrap; flex-shrink: 0;
     }
     .tool-btn:hover { background: #f1f5f9; border-color: #94a3b8; }
-    .tool-btn.route {
-      background: #e8f0fe; border-color: #bfdbfe; color: #1a73e8;
-    }
-    .tool-btn.save {
-      background: #ecfdf5; border-color: #a7f3d0; color: #065f46;
-    }
+    .tool-btn.route { background: #e8f0fe; border-color: #bfdbfe; color: #1a73e8; }
+    .tool-btn.save { background: #ecfdf5; border-color: #a7f3d0; color: #065f46; }
     .tool-btn.save:hover { background: #d1fae5; }
+    .tool-btn.active { background: #eff6ff; border-color: #93c5fd; color: #1a73e8; }
+
+    /* Export drawer row (hidden until Export tapped) */
+    #export-bar {
+      display: none; padding: 6px 12px 8px; gap: 6px;
+      background: #f1f5f9; border-bottom: 1px solid #e2e8f0;
+      align-items: center; flex-wrap: wrap;
+    }
+    #export-bar.open { display: flex; }
+    #export-bar span { font-size: 11px; font-weight: 600; color: #64748b; margin-right: 2px; }
 
     #place-list {
-      overflow-y: auto; padding: 8px;
+      overflow-y: auto; padding: 6px 8px 10px;
       flex: 1; min-height: 0;
+      -webkit-overflow-scrolling: touch;
     }
     .place-item {
       display: flex; align-items: flex-start; gap: 10px;
-      padding: 8px; border-radius: 10px; cursor: pointer;
+      padding: 10px 8px; border-radius: 10px; cursor: pointer;
       border: 1px solid transparent;
     }
     .place-item:hover { background: #f8fafc; border-color: #e2e8f0; }
     .badge {
-      width: 26px; height: 26px; border-radius: 50%; flex-shrink: 0;
+      width: 28px; height: 28px; border-radius: 50%; flex-shrink: 0;
       color: #fff; font-size: 12px; font-weight: 700;
       display: flex; align-items: center; justify-content: center;
       margin-top: 1px;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
     }
-    .badge.has-emoji { font-size: 14px; }
+    .badge.has-emoji { font-size: 15px; }
     .place-meta { flex: 1; min-width: 0; }
-    .place-title { font-size: 13px; font-weight: 600; color: #0f172a; }
-    .place-desc { font-size: 12px; color: #64748b; margin: 2px 0 5px; line-height: 1.35; }
-    .place-links { display: flex; gap: 10px; align-items: center; }
+    .place-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+    .place-title { font-size: 14px; font-weight: 600; color: #0f172a; }
+    .place-dist {
+      font-size: 11px; font-weight: 600; color: #1a73e8;
+      white-space: nowrap; flex-shrink: 0;
+    }
+    .place-desc { font-size: 12px; color: #64748b; margin: 2px 0 6px; line-height: 1.35; }
+    .place-links { display: flex; gap: 12px; align-items: center; }
     .place-link {
-      font-size: 11px; font-weight: 600; color: #1a73e8; text-decoration: none;
+      font-size: 12px; font-weight: 600; color: #1a73e8; text-decoration: none;
+      padding: 2px 0;
     }
     .place-link:hover { text-decoration: underline; }
 
     /* Home / empty state */
-    .empty-box { padding: 12px 8px; font-size: 13px; color: #475569; }
-    .empty-box form { display: flex; gap: 6px; margin-top: 8px; }
+    .empty-box { padding: 12px 8px; font-size: 13px; color: #475569; line-height: 1.45; }
+    .empty-box form { display: flex; gap: 6px; margin-top: 10px; }
     .empty-box input {
-      flex: 1; padding: 7px 9px; border: 1px solid #cbd5e1;
-      border-radius: 8px; font-size: 12px; min-width: 0;
+      flex: 1; padding: 9px 10px; border: 1px solid #cbd5e1;
+      border-radius: 9px; font-size: 14px; min-width: 0;
     }
     .recent-title {
       margin: 14px 0 6px; font-size: 11px; font-weight: 700;
       text-transform: uppercase; letter-spacing: 0.04em; color: #94a3b8;
     }
     .recent-link {
-      display: block; padding: 7px 9px; border-radius: 8px;
-      text-decoration: none; color: #0f172a; font-size: 12px; font-weight: 500;
-      background: #f8fafc; margin-bottom: 5px; border: 1px solid #e2e8f0;
+      display: block; padding: 9px 10px; border-radius: 10px;
+      text-decoration: none; color: #0f172a; font-size: 13px; font-weight: 600;
+      background: #f8fafc; margin-bottom: 6px; border: 1px solid #e2e8f0;
     }
     .recent-link:hover { background: #eff6ff; border-color: #bfdbfe; }
-    .recent-sub { display: block; font-size: 10px; color: #64748b; margin-top: 2px; }
-
-    /* Locate me button */
-    #locate-btn {
-      position: fixed; bottom: 20px; left: 12px; z-index: 999;
-      background: #fff; border: 1px solid #cbd5e1; border-radius: 10px;
-      padding: 8px 11px; font-size: 12px; font-weight: 600; color: #334155;
-      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.14); cursor: pointer;
-    }
-    #locate-btn:hover { background: #f8fafc; }
+    .recent-sub { display: block; font-size: 11px; font-weight: 400; color: #64748b; margin-top: 2px; }
 
     @media (max-width: 640px) {
+      .sheet-handle { display: block; }
       #panel {
         top: auto; bottom: 0; left: 0; right: 0; width: 100%;
-        max-height: 48vh; border-radius: 16px 16px 0 0;
+        max-height: 44vh; border-radius: 18px 18px 0 0;
         padding-bottom: env(safe-area-inset-bottom);
       }
-      #locate-btn { bottom: auto; top: 12px; right: 12px; left: auto; }
+      #panel-header { padding: 6px 14px 10px; }
+      #map-controls {
+        bottom: auto; top: 12px; right: 12px; left: auto;
+        align-items: flex-end;
+      }
     }
   </style>
 </head>
 <body>
   <div id="map"></div>
-  <button id="locate-btn" title="Show my location">◎ My location</button>
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <div id="map-controls">
+    <div class="gps-group">
+      <button id="locate-btn" class="map-ctrl-btn" title="Track my live GPS location">◎ GPS</button>
+      <button id="gps-stop-btn" title="Stop GPS tracking" aria-label="Stop GPS tracking">×</button>
+    </div>
+    <button id="fit-btn" class="map-ctrl-btn" title="Fit all pins" style="display:none;">⤢ All pins</button>
+  </div>
 
   <div id="panel">
+    <div class="sheet-handle"></div>
     <div id="panel-header">
       <div id="panel-title-wrap">
         <h1 id="map-title">Map Viewer</h1>
@@ -199,13 +292,13 @@
     </div>
     <div id="panel-body">
       <div id="toolbar" style="display:none;"></div>
+      <div id="export-bar"></div>
       <div id="place-list"></div>
     </div>
   </div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script>
-    // Register offline Service Worker
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("./sw.js").catch(() => {});
     }
@@ -218,12 +311,69 @@
     const titleEl = document.getElementById("map-title");
     const statusEl = document.getElementById("status-line");
     const toolbarEl = document.getElementById("toolbar");
+    const exportBarEl = document.getElementById("export-bar");
     const listEl = document.getElementById("place-list");
+    const locateBtn = document.getElementById("locate-btn");
+    const gpsStopBtn = document.getElementById("gps-stop-btn");
+    const fitBtn = document.getElementById("fit-btn");
+    const toastEl = document.getElementById("toast");
+
+    let toastTimer = null;
+    function showToast(msg) {
+      toastEl.textContent = msg;
+      toastEl.classList.add("show");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toastEl.classList.remove("show"), 2600);
+    }
+
+    function isMobile() {
+      return window.innerWidth <= 640;
+    }
+
+    function getVisiblePadding() {
+      if (isMobile()) {
+        const panelH = panel.offsetHeight || 0;
+        return { topLeft: [24, 68], bottomRight: [24, panelH + 24] };
+      }
+      const panelW = panel.classList.contains("collapsed") ? 0 : (panel.offsetWidth || 0);
+      return { topLeft: [48, 36], bottomRight: [panelW + 32, 36] };
+    }
+
+    function panToPinVisible(lat, lon, minZoom) {
+      const targetZoom = Math.max(map.getZoom(), minZoom || 15);
+      const pad = getVisiblePadding();
+      const pt = map.project([lat, lon], targetZoom);
+      // Shift center downward/right so the pin sits in the visible area away from the panel
+      const offsetX = (pad.bottomRight[0] - pad.topLeft[0]) / 2;
+      const offsetY = (pad.bottomRight[1] - pad.topLeft[1]) / 2;
+      const center = map.unproject([pt.x + offsetX, pt.y + offsetY], targetZoom);
+      map.setView(center, targetZoom, { animate: true });
+    }
+
+    function fitAllPins() {
+      if (!currentPoints.length) return;
+      const pad = getVisiblePadding();
+      if (currentPoints.length === 1) {
+        panToPinVisible(currentPoints[0].lat, currentPoints[0].lon, 15);
+      } else {
+        const bounds = currentPoints.map(p => [p.lat, p.lon]);
+        map.fitBounds(bounds, {
+          paddingTopLeft: pad.topLeft,
+          paddingBottomRight: pad.bottomRight,
+          maxZoom: 16
+        });
+      }
+    }
 
     document.getElementById("panel-header").addEventListener("click", () => {
       panel.classList.toggle("collapsed");
       toggleBtn.textContent = panel.classList.contains("collapsed") ? "▴" : "▾";
     });
+    document.querySelector(".sheet-handle").addEventListener("click", () => {
+      panel.classList.toggle("collapsed");
+      toggleBtn.textContent = panel.classList.contains("collapsed") ? "▴" : "▾";
+    });
+    fitBtn.addEventListener("click", fitAllPins);
 
     const map = L.map("map", { zoomControl: true }).setView([48.8566, 2.3522], 4);
     L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
@@ -231,21 +381,112 @@
       attribution: "&copy; OpenStreetMap contributors"
     }).addTo(map);
 
-    let userMarker = null;
-    document.getElementById("locate-btn").addEventListener("click", () => {
-      if (!navigator.geolocation) return alert("Geolocation is not supported by your browser.");
-      navigator.geolocation.getCurrentPosition(
+    // Live GPS state
+    let gpsWatchId = null;
+    let userPos = null; // { lat, lon, accuracy }
+    let userDot = null;
+    let userHalo = null;
+    let gpsCenteredOnce = false;
+    let sortByNearest = false;
+
+    function haversineMeters(lat1, lon1, lat2, lon2) {
+      const R = 6371000;
+      const toRad = d => d * Math.PI / 180;
+      const dLat = toRad(lat2 - lat1);
+      const dLon = toRad(lon2 - lon1);
+      const a = Math.sin(dLat / 2) ** 2 +
+        Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+      return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function formatDistance(meters) {
+      if (meters < 1000) return `${Math.round(meters / 10) * 10 || Math.round(meters)} m`;
+      if (meters < 10000) return `${(meters / 1000).toFixed(1)} km`;
+      return `${Math.round(meters / 1000)} km`;
+    }
+
+    function updateGpsUi() {
+      if (gpsWatchId !== null) {
+        locateBtn.classList.add("active");
+        locateBtn.innerHTML = `<span class="gps-indicator"></span> GPS`;
+        gpsStopBtn.style.display = "inline-block";
+      } else {
+        locateBtn.classList.remove("active");
+        locateBtn.textContent = "◎ GPS";
+        gpsStopBtn.style.display = "none";
+      }
+    }
+
+    function stopGps() {
+      if (gpsWatchId !== null) {
+        navigator.geolocation.clearWatch(gpsWatchId);
+        gpsWatchId = null;
+      }
+      if (userDot) { map.removeLayer(userDot); userDot = null; }
+      if (userHalo) { map.removeLayer(userHalo); userHalo = null; }
+      userPos = null;
+      gpsCenteredOnce = false;
+      sortByNearest = false;
+      updateGpsUi();
+      if (currentMapState) renderMap(currentMapState.title, currentMapState.geojson, currentMapState.meta, { skipFit: true });
+      showToast("GPS tracking stopped");
+    }
+
+    function startOrCenterGps() {
+      if (!navigator.geolocation) {
+        showToast("GPS is not supported in this browser");
+        return;
+      }
+      if (gpsWatchId !== null && userPos) {
+        panToPinVisible(userPos.lat, userPos.lon, 15);
+        return;
+      }
+      showToast("Locating via GPS…");
+      gpsCenteredOnce = false;
+      gpsWatchId = navigator.geolocation.watchPosition(
         pos => {
-          const { latitude, longitude } = pos.coords;
-          if (userMarker) map.removeLayer(userMarker);
-          userMarker = L.circleMarker([latitude, longitude], {
-            radius: 8, fillColor: "#1a73e8", color: "#fff", weight: 3, fillOpacity: 1
-          }).addTo(map).bindPopup("You are here");
-          map.setView([latitude, longitude], Math.max(map.getZoom(), 14), { animate: true });
+          const { latitude: lat, longitude: lon, accuracy } = pos.coords;
+          userPos = { lat, lon, accuracy };
+          if (!userHalo) {
+            userHalo = L.circle([lat, lon], {
+              radius: accuracy, color: "#1a73e8", weight: 1,
+              fillColor: "#1a73e8", fillOpacity: 0.12, interactive: false
+            }).addTo(map);
+          } else {
+            userHalo.setLatLng([lat, lon]).setRadius(accuracy);
+          }
+          if (!userDot) {
+            userDot = L.marker([lat, lon], {
+              icon: L.divIcon({ className: "", html: `<div class="gps-dot"></div>`, iconSize: [16, 16], iconAnchor: [8, 8] }),
+              zIndexOffset: 1000
+            }).addTo(map).bindPopup(`You are here (±${Math.round(accuracy)} m)`);
+          } else {
+            userDot.setLatLng([lat, lon]).setPopupContent(`You are here (±${Math.round(accuracy)} m)`);
+          }
+          if (!gpsCenteredOnce) {
+            gpsCenteredOnce = true;
+            panToPinVisible(lat, lon, 14);
+            if (currentMapState) renderMap(currentMapState.title, currentMapState.geojson, currentMapState.meta, { skipFit: true });
+          } else {
+            refreshDistancesInPlace();
+          }
+          updateGpsUi();
         },
-        () => alert("Could not get your location.")
+        err => {
+          if (err.code === 1) {
+            stopGps();
+            showToast("Location permission denied");
+          } else {
+            showToast("Waiting for GPS signal…");
+          }
+        },
+        { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }
       );
-    });
+      updateGpsUi();
+    }
+
+    locateBtn.addEventListener("click", startOrCenterGps);
+    gpsStopBtn.addEventListener("click", stopGps);
 
     function esc(s) {
       return String(s || "").replace(/[&<>"']/g, c => ({
@@ -345,15 +586,49 @@ ${wpts}
     }
 
     let markersLayer = L.layerGroup().addTo(map);
+    let currentPoints = [];
+    let currentMapState = null;
 
-    function renderMap(title, geojson, meta = {}) {
+    function buildPopupHtml(p) {
+      const headingPrefix = p.emoji ? `${esc(p.emoji)} ` : `${p.num}. `;
+      const distLabel = p.distMeters !== null ? formatDistance(p.distMeters) : "";
+      return `
+        <div class="popup-card">
+          <div class="popup-header">
+            <h3>${headingPrefix}${esc(p.title)}</h3>
+            ${distLabel ? `<span class="popup-dist">${esc(distLabel)}</span>` : ""}
+          </div>
+          ${p.category ? `<span class="popup-cat">${esc(p.category)}</span>` : ""}
+          ${p.desc ? `<p>${esc(p.desc)}</p>` : ""}
+          <div class="popup-actions">
+            <a class="btn btn-primary" href="${esc(p.gmapsUrl)}" target="_blank" rel="noopener">Open in Google Maps</a>
+            <a class="btn btn-secondary" href="${esc(p.dirUrl)}" target="_blank" rel="noopener">Directions</a>
+          </div>
+        </div>
+      `;
+    }
+
+    function refreshDistancesInPlace() {
+      if (!userPos || !currentPoints.length) return;
+      currentPoints.forEach(p => {
+        p.distMeters = haversineMeters(userPos.lat, userPos.lon, p.lat, p.lon);
+        const label = formatDistance(p.distMeters);
+        if (p._distEl) p._distEl.textContent = label;
+        if (p._marker && p._marker.getPopup()) {
+          p._marker.setPopupContent(buildPopupHtml(p));
+        }
+      });
+    }
+
+    function renderMap(title, geojson, meta = {}, opts = {}) {
+      currentMapState = { title, geojson, meta };
       titleEl.textContent = title || "Shared Map";
       document.title = `${titleEl.textContent} — Map`;
       markersLayer.clearLayers();
       listEl.innerHTML = "";
 
       const points = [];
-      (geojson.features || []).forEach((feat, idx) => {
+      (geojson.features || []).forEach(feat => {
         if (!feat.geometry || feat.geometry.type !== "Point") return;
         const [lon, lat] = feat.geometry.coordinates;
         if (typeof lat !== "number" || typeof lon !== "number") return;
@@ -368,8 +643,12 @@ ${wpts}
         const category = props.category || props.group || "";
         const gmapsUrl = safeHttpUrl(props.google_maps) || `https://www.google.com/maps/search/?api=1&query=${lat},${lon}`;
         const dirUrl = `https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}`;
-        points.push({ num, lat, lon, color, pinLabel: pinLabel || String(num), isEmoji, emoji, title: name, desc, category, gmapsUrl, dirUrl });
+        const distMeters = userPos ? haversineMeters(userPos.lat, userPos.lon, lat, lon) : null;
+        points.push({ num, lat, lon, color, pinLabel: pinLabel || String(num), isEmoji, emoji, title: name, desc, category, gmapsUrl, dirUrl, distMeters });
       });
+
+      currentPoints = points;
+      fitBtn.style.display = points.length ? "inline-flex" : "none";
 
       const updateStatus = (saved, offline) => {
         const statusBits = [`<span>${points.length} ${points.length === 1 ? "pin" : "pins"}</span>`];
@@ -384,9 +663,10 @@ ${wpts}
       let isSaved = Boolean(meta.cached);
       updateStatus(isSaved, Boolean(meta.offline));
 
-      // Toolbar (offline save + downloads + Google Maps route)
+      // Single-row toolbar + collapsible Export row
       toolbarEl.style.display = points.length ? "flex" : "none";
       toolbarEl.innerHTML = "";
+      exportBarEl.innerHTML = "";
       const baseName = slugify(title);
 
       if (meta.gistId) {
@@ -400,9 +680,13 @@ ${wpts}
           if (isSaved) {
             removeMapOffline(meta.gistId);
             isSaved = false;
+            meta.cached = false;
+            showToast("Removed from offline storage");
           } else {
             saveMapOffline(meta.gistId, title, geojson, points.length);
             isSaved = true;
+            meta.cached = true;
+            showToast("Saved for offline use");
           }
           syncSaveBtn();
           updateStatus(isSaved, Boolean(meta.offline));
@@ -410,30 +694,57 @@ ${wpts}
         toolbarEl.appendChild(saveBtn);
       }
 
-      const addTool = (label, onClick) => {
-        const b = document.createElement("button");
-        b.className = "tool-btn";
-        b.textContent = label;
-        b.addEventListener("click", onClick);
-        toolbarEl.appendChild(b);
-      };
-      addTool("⬇ KML", () => downloadFile(`${baseName}.kml`, toKml(title, points), "application/vnd.google-earth.kml+xml"));
-      addTool("⬇ GPX", () => downloadFile(`${baseName}.gpx`, toGpx(title, points), "application/gpx+xml"));
-      addTool("⬇ GeoJSON", () => downloadFile(`${baseName}.geojson`, JSON.stringify(geojson, null, 2), "application/geo+json"));
+      if (userPos && points.length > 1) {
+        const sortBtn = document.createElement("button");
+        sortBtn.className = sortByNearest ? "tool-btn active" : "tool-btn";
+        sortBtn.textContent = sortByNearest ? "Nearest first ✓" : "Sort: Nearest";
+        sortBtn.addEventListener("click", () => {
+          sortByNearest = !sortByNearest;
+          renderMap(title, geojson, meta, { skipFit: true });
+        });
+        toolbarEl.appendChild(sortBtn);
+      }
 
       if (points.length >= 2 && points.length <= 10) {
-        const routeUrl = "https://www.google.com/maps/dir/" + points.map(p => `${p.lat},${p.lon}`).join("/");
+        const routePoints = sortByNearest && userPos
+          ? [...points].sort((a, b) => a.distMeters - b.distMeters)
+          : points;
+        const routeUrl = "https://www.google.com/maps/dir/" + routePoints.map(p => `${p.lat},${p.lon}`).join("/");
         const a = document.createElement("a");
         a.className = "tool-btn route";
         a.href = routeUrl;
         a.target = "_blank";
         a.rel = "noopener";
-        a.textContent = "🗺 Route in Google Maps";
+        a.textContent = "🗺 Route";
         toolbarEl.appendChild(a);
       }
 
-      const bounds = [];
-      points.forEach(p => {
+      const exportToggle = document.createElement("button");
+      exportToggle.className = exportBarEl.classList.contains("open") ? "tool-btn active" : "tool-btn";
+      exportToggle.textContent = "⬇ Export ▾";
+      exportToggle.addEventListener("click", () => {
+        const open = exportBarEl.classList.toggle("open");
+        exportToggle.className = open ? "tool-btn active" : "tool-btn";
+      });
+      toolbarEl.appendChild(exportToggle);
+
+      exportBarEl.innerHTML = `<span>Download:</span>`;
+      const addExport = (label, onClick) => {
+        const b = document.createElement("button");
+        b.className = "tool-btn";
+        b.textContent = label;
+        b.addEventListener("click", onClick);
+        exportBarEl.appendChild(b);
+      };
+      addExport("KML", () => downloadFile(`${baseName}.kml`, toKml(title, points), "application/vnd.google-earth.kml+xml"));
+      addExport("GPX", () => downloadFile(`${baseName}.gpx`, toGpx(title, points), "application/gpx+xml"));
+      addExport("GeoJSON", () => downloadFile(`${baseName}.geojson`, JSON.stringify(geojson, null, 2), "application/geo+json"));
+
+      const orderedPoints = sortByNearest && userPos
+        ? [...points].sort((a, b) => a.distMeters - b.distMeters)
+        : points;
+
+      orderedPoints.forEach(p => {
         const icon = L.divIcon({
           className: "",
           html: `<div class="pin-marker${p.isEmoji ? " has-emoji" : ""}" style="background:${p.color}"><span>${esc(p.pinLabel)}</span></div>`,
@@ -442,28 +753,24 @@ ${wpts}
           popupAnchor: [0, -34]
         });
 
-        const headingPrefix = p.emoji ? `${esc(p.emoji)} ` : `${p.num}. `;
-        const popupHtml = `
-          <div class="popup-card">
-            <h3>${headingPrefix}${esc(p.title)}</h3>
-            ${p.category ? `<span class="popup-cat">${esc(p.category)}</span>` : ""}
-            ${p.desc ? `<p>${esc(p.desc)}</p>` : ""}
-            <div class="popup-actions">
-              <a class="btn btn-primary" href="${esc(p.gmapsUrl)}" target="_blank" rel="noopener">Open in Google Maps</a>
-              <a class="btn btn-secondary" href="${esc(p.dirUrl)}" target="_blank" rel="noopener">Directions</a>
-            </div>
-          </div>
-        `;
-
-        const marker = L.marker([p.lat, p.lon], { icon }).addTo(markersLayer).bindPopup(popupHtml);
-        bounds.push([p.lat, p.lon]);
+        const pad = getVisiblePadding();
+        const marker = L.marker([p.lat, p.lon], { icon }).addTo(markersLayer).bindPopup(buildPopupHtml(p), {
+          maxWidth: 265,
+          autoPanPaddingTopLeft: L.point(pad.topLeft[0], pad.topLeft[1]),
+          autoPanPaddingBottomRight: L.point(pad.bottomRight[0], pad.bottomRight[1])
+        });
+        p._marker = marker;
 
         const item = document.createElement("div");
         item.className = "place-item";
+        const distLabel = p.distMeters !== null ? formatDistance(p.distMeters) : "";
         item.innerHTML = `
           <div class="badge${p.isEmoji ? " has-emoji" : ""}" style="background:${p.color}">${esc(p.pinLabel)}</div>
           <div class="place-meta">
-            <div class="place-title">${esc(p.title)}</div>
+            <div class="place-top">
+              <div class="place-title">${esc(p.title)}</div>
+              <span class="place-dist">${esc(distLabel)}</span>
+            </div>
             ${p.desc ? `<div class="place-desc">${esc(p.desc)}</div>` : ""}
             <div class="place-links">
               <a class="place-link" href="${esc(p.gmapsUrl)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">Open in Google Maps ↗</a>
@@ -471,17 +778,16 @@ ${wpts}
             </div>
           </div>
         `;
+        p._distEl = item.querySelector(".place-dist");
         item.addEventListener("click", () => {
-          map.setView([p.lat, p.lon], Math.max(map.getZoom(), 15), { animate: true });
+          panToPinVisible(p.lat, p.lon, 15);
           marker.openPopup();
         });
         listEl.appendChild(item);
       });
 
-      if (bounds.length === 1) {
-        map.setView(bounds[0], 15);
-      } else if (bounds.length > 1) {
-        map.fitBounds(bounds, { padding: [50, 50] });
+      if (!opts.skipFit) {
+        requestAnimationFrame(() => fitAllPins());
       }
     }
 
@@ -503,16 +809,20 @@ ${wpts}
     }
 
     function showHome() {
+      currentMapState = null;
+      currentPoints = [];
+      fitBtn.style.display = "none";
       titleEl.textContent = "Map Viewer";
       statusEl.innerHTML = "<span>Paste a GitHub Gist ID or URL</span>";
       toolbarEl.style.display = "none";
+      exportBarEl.classList.remove("open");
 
       let recentHtml = "";
       try {
         const recent = JSON.parse(localStorage.getItem(RECENT_KEY) || "[]");
         if (recent.length) {
           recentHtml = `<div class="recent-title">Saved offline on this device</div>` +
-            recent.map(r => `<a class="recent-link" href="?gist=${encodeURIComponent(r.id)}">${esc(r.title)}<span class="recent-sub">${r.pinCount} pins · cached offline</span></a>`).join("");
+            recent.map(r => `<a class="recent-link" href="?gist=${encodeURIComponent(r.id)}">${esc(r.title)}<span class="recent-sub">${r.pinCount} pins · saved offline</span></a>`).join("");
         }
       } catch {}
 
@@ -521,7 +831,7 @@ ${wpts}
           Open any <code>.geojson</code> GitHub Gist by adding <code>?gist=GIST_ID</code> to the URL, or paste one below:
           <form id="gist-form">
             <input id="gist-input" placeholder="Gist ID or https://gist.github.com/..." required />
-            <button class="btn btn-primary" style="flex:0 0 auto;" type="submit">Open</button>
+            <button class="btn btn-primary" style="flex:0 0 auto;padding:0 14px;" type="submit">Open</button>
           </form>
           ${recentHtml}
         </div>
@@ -587,7 +897,6 @@ ${wpts}
       }
     }
 
-    // Route entry point
     const params = new URLSearchParams(location.search);
     const gistId = params.get("gist");
     const rawUrl = params.get("url");

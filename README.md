@@ -33,11 +33,13 @@ Each GeoJSON `Point` feature reads these optional fields from `properties`:
 
 Pins without an `emoji` (or `icon` / `marker-symbol`) fall back to numbers. If `google_maps` is omitted, the viewer builds a Google Maps link from the pin's coordinates. When a map has between 2 and 10 pins, the toolbar also adds a link to open them as a route in Google Maps.
 
-## Offline use and downloads
+## Offline use, GPS, and downloads
 
 Click Save offline in the toolbar to store a map's pins in `localStorage` (and Remove offline to clear it). The service worker caches the viewer and any OpenStreetMap tiles you look at, so saved maps reopen without a connection.
 
-The toolbar lets you download any map as `.kml` (for Google My Maps or Organic Maps), `.gpx` (for Organic Maps or OsmAnd), or `.geojson`.
+Tap GPS to track your live position with an accuracy ring, show distances to each pin in meters or kilometers, and sort the list by nearest.
+
+The Export menu lets you download any map as `.kml` (for Google My Maps or Organic Maps), `.gpx` (for Organic Maps or OsmAnd), or `.geojson`.
 
 ## License
 

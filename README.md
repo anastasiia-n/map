@@ -35,11 +35,9 @@ Pins without an `emoji` (or `icon` / `marker-symbol`) fall back to numbers. If `
 
 ## Offline use, GPS, and downloads
 
-Click Save offline in the toolbar to store a map's pins in `localStorage` (and Remove offline to clear it). The service worker caches the viewer and any OpenStreetMap tiles you look at, so saved maps reopen without a connection.
+Open the Save menu in the toolbar to store a map's pins in `localStorage` (or remove the offline copy), or download the map as `.kml` (Google My Maps or Organic Maps), `.gpx` (Organic Maps or OsmAnd), or `.geojson`. The service worker caches the viewer and any OpenStreetMap tiles you look at, so saved maps reopen without a connection.
 
 Tap GPS to track your live position with an accuracy ring, show distances to each pin in meters or kilometers, and sort the list by nearest.
-
-The Export menu lets you download any map as `.kml` (for Google My Maps or Organic Maps), `.gpx` (for Organic Maps or OsmAnd), or `.geojson`.
 
 ## License
 

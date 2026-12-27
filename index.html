@@ -192,14 +192,34 @@
     .tool-btn.save:hover { background: #d1fae5; }
     .tool-btn.active { background: #eff6ff; border-color: #93c5fd; color: #1a73e8; }
 
-    /* Export drawer row (hidden until Export tapped) */
-    #export-bar {
-      display: none; padding: 6px 12px 8px; gap: 6px;
-      background: #f1f5f9; border-bottom: 1px solid #e2e8f0;
-      align-items: center; flex-wrap: wrap;
+    /* Save dropdown menu (toggled by Save button) */
+    #save-menu {
+      display: none;
+      padding: 6px 10px 8px;
+      background: #f8fafc;
+      border-bottom: 1px solid #e2e8f0;
+      flex-shrink: 0;
+      max-height: 240px;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
     }
-    #export-bar.open { display: flex; }
-    #export-bar span { font-size: 11px; font-weight: 600; color: #64748b; margin-right: 2px; }
+    #save-menu.open { display: flex; flex-direction: column; gap: 4px; }
+    .save-option {
+      width: 100%; text-align: left;
+      background: #fff; border: 1px solid #e2e8f0; border-radius: 10px;
+      padding: 8px 11px; min-height: 44px;
+      cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    }
+    .save-option:hover { background: #f1f5f9; border-color: #cbd5e1; }
+    .save-option.saved { background: #ecfdf5; border-color: #a7f3d0; }
+    .save-option.danger:hover { background: #fef2f2; border-color: #fecaca; }
+    .save-opt-main { display: flex; flex-direction: column; min-width: 0; }
+    .save-opt-title { font-size: 13px; font-weight: 600; color: #0f172a; line-height: 1.25; }
+    .save-opt-sub { font-size: 11px; color: #64748b; line-height: 1.25; margin-top: 1px; }
+    .save-opt-badge {
+      font-size: 11px; font-weight: 600; color: #065f46;
+      background: #d1fae5; padding: 2px 7px; border-radius: 999px; flex-shrink: 0;
+    }
 
     #place-list {
       overflow-y: auto; padding: 6px 8px 10px;
@@ -261,6 +281,7 @@
         max-height: 44vh; border-radius: 18px 18px 0 0;
         padding-bottom: env(safe-area-inset-bottom);
       }
+      #panel.menu-open { max-height: 62vh; }
       #panel-header { padding: 6px 14px 10px; }
       #map-controls {
         bottom: auto; top: 12px; right: 12px; left: auto;
@@ -292,7 +313,7 @@
     </div>
     <div id="panel-body">
       <div id="toolbar" style="display:none;"></div>
-      <div id="export-bar"></div>
+      <div id="save-menu" role="menu"></div>
       <div id="place-list"></div>
     </div>
   </div>
@@ -311,7 +332,7 @@
     const titleEl = document.getElementById("map-title");
     const statusEl = document.getElementById("status-line");
     const toolbarEl = document.getElementById("toolbar");
-    const exportBarEl = document.getElementById("export-bar");
+    const saveMenuEl = document.getElementById("save-menu");
     const listEl = document.getElementById("place-list");
     const locateBtn = document.getElementById("locate-btn");
     const gpsStopBtn = document.getElementById("gps-stop-btn");
@@ -367,11 +388,31 @@
 
     document.getElementById("panel-header").addEventListener("click", () => {
       panel.classList.toggle("collapsed");
+      if (panel.classList.contains("collapsed")) {
+        saveMenuEl.classList.remove("open");
+        panel.classList.remove("menu-open");
+      }
       toggleBtn.textContent = panel.classList.contains("collapsed") ? "▴" : "▾";
     });
     document.querySelector(".sheet-handle").addEventListener("click", () => {
       panel.classList.toggle("collapsed");
+      if (panel.classList.contains("collapsed")) {
+        saveMenuEl.classList.remove("open");
+        panel.classList.remove("menu-open");
+      }
       toggleBtn.textContent = panel.classList.contains("collapsed") ? "▴" : "▾";
+    });
+    document.addEventListener("click", e => {
+      if (saveMenuEl.classList.contains("open") && !saveMenuEl.contains(e.target) && !toolbarEl.contains(e.target)) {
+        saveMenuEl.classList.remove("open");
+        panel.classList.remove("menu-open");
+        const btn = toolbarEl.querySelector('[aria-expanded="true"]');
+        if (btn) {
+          btn.setAttribute("aria-expanded", "false");
+          btn.classList.remove("active");
+          if (currentMapState && currentMapState.meta && currentMapState.meta.cached) btn.classList.add("save");
+        }
+      }
     });
     fitBtn.addEventListener("click", fitAllPins);
 
@@ -663,36 +704,97 @@ ${wpts}
       let isSaved = Boolean(meta.cached);
       updateStatus(isSaved, Boolean(meta.offline));
 
-      // Single-row toolbar + collapsible Export row
+      // Single-row toolbar + unified Save dropdown menu
       toolbarEl.style.display = points.length ? "flex" : "none";
       toolbarEl.innerHTML = "";
-      exportBarEl.innerHTML = "";
+      saveMenuEl.innerHTML = "";
       const baseName = slugify(title);
 
-      if (meta.gistId) {
-        const saveBtn = document.createElement("button");
-        const syncSaveBtn = () => {
-          saveBtn.className = isSaved ? "tool-btn" : "tool-btn save";
-          saveBtn.textContent = isSaved ? "Remove offline" : "Save offline";
+      const saveToggle = document.createElement("button");
+      const syncSaveToggle = () => {
+        const open = saveMenuEl.classList.contains("open");
+        panel.classList.toggle("menu-open", open);
+        saveToggle.className = open ? "tool-btn active" : (isSaved ? "tool-btn save" : "tool-btn");
+        saveToggle.textContent = isSaved ? "Save ✓ ▾" : "Save ▾";
+        saveToggle.setAttribute("aria-expanded", String(open));
+      };
+
+      const closeSaveMenu = () => {
+        if (!saveMenuEl.classList.contains("open")) return;
+        saveMenuEl.classList.remove("open");
+        syncSaveToggle();
+      };
+
+      const rebuildSaveMenu = () => {
+        saveMenuEl.innerHTML = "";
+        const addSaveOption = (label, sub, onClick, opts = {}) => {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "save-option" + (opts.cls ? ` ${opts.cls}` : "");
+          b.innerHTML = `
+            <span class="save-opt-main">
+              <span class="save-opt-title">${esc(label)}</span>
+              <span class="save-opt-sub">${esc(sub)}</span>
+            </span>
+            ${opts.badge ? `<span class="save-opt-badge">${esc(opts.badge)}</span>` : ""}
+          `;
+          b.addEventListener("click", () => {
+            onClick();
+            closeSaveMenu();
+          });
+          saveMenuEl.appendChild(b);
         };
-        syncSaveBtn();
-        saveBtn.addEventListener("click", () => {
+
+        if (meta.gistId) {
           if (isSaved) {
-            removeMapOffline(meta.gistId);
-            isSaved = false;
-            meta.cached = false;
-            showToast("Removed from offline storage");
+            addSaveOption(
+              "Remove offline copy",
+              "Clear cached pins from this browser",
+              () => {
+                removeMapOffline(meta.gistId);
+                isSaved = false;
+                meta.cached = false;
+                updateStatus(isSaved, Boolean(meta.offline));
+                rebuildSaveMenu();
+                showToast("Removed from offline storage");
+              },
+              { cls: "saved danger", badge: "Saved ✓" }
+            );
           } else {
-            saveMapOffline(meta.gistId, title, geojson, points.length);
-            isSaved = true;
-            meta.cached = true;
-            showToast("Saved for offline use");
+            addSaveOption(
+              "Save offline in browser",
+              "Reopen pins and viewed tiles without internet",
+              () => {
+                saveMapOffline(meta.gistId, title, geojson, points.length);
+                isSaved = true;
+                meta.cached = true;
+                updateStatus(isSaved, Boolean(meta.offline));
+                rebuildSaveMenu();
+                showToast("Saved for offline use");
+              }
+            );
           }
-          syncSaveBtn();
-          updateStatus(isSaved, Boolean(meta.offline));
+        }
+
+        addSaveOption("Download KML", "Google My Maps, Organic Maps, Google Earth", () => {
+          downloadFile(`${baseName}.kml`, toKml(title, points), "application/vnd.google-earth.kml+xml");
         });
-        toolbarEl.appendChild(saveBtn);
-      }
+        addSaveOption("Download GPX", "Organic Maps, OsmAnd, GPS apps", () => {
+          downloadFile(`${baseName}.gpx`, toGpx(title, points), "application/gpx+xml");
+        });
+        addSaveOption("Download GeoJSON", "Raw pin coordinates and notes", () => {
+          downloadFile(`${baseName}.geojson`, JSON.stringify(geojson, null, 2), "application/geo+json");
+        });
+      };
+
+      syncSaveToggle();
+      rebuildSaveMenu();
+      saveToggle.addEventListener("click", e => {
+        e.stopPropagation();
+        saveMenuEl.classList.toggle("open");
+        syncSaveToggle();
+      });
+      toolbarEl.appendChild(saveToggle);
 
       if (userPos && points.length > 1) {
         const sortBtn = document.createElement("button");
@@ -718,27 +820,6 @@ ${wpts}
         a.textContent = "🗺 Route";
         toolbarEl.appendChild(a);
       }
-
-      const exportToggle = document.createElement("button");
-      exportToggle.className = exportBarEl.classList.contains("open") ? "tool-btn active" : "tool-btn";
-      exportToggle.textContent = "⬇ Export ▾";
-      exportToggle.addEventListener("click", () => {
-        const open = exportBarEl.classList.toggle("open");
-        exportToggle.className = open ? "tool-btn active" : "tool-btn";
-      });
-      toolbarEl.appendChild(exportToggle);
-
-      exportBarEl.innerHTML = `<span>Download:</span>`;
-      const addExport = (label, onClick) => {
-        const b = document.createElement("button");
-        b.className = "tool-btn";
-        b.textContent = label;
-        b.addEventListener("click", onClick);
-        exportBarEl.appendChild(b);
-      };
-      addExport("KML", () => downloadFile(`${baseName}.kml`, toKml(title, points), "application/vnd.google-earth.kml+xml"));
-      addExport("GPX", () => downloadFile(`${baseName}.gpx`, toGpx(title, points), "application/gpx+xml"));
-      addExport("GeoJSON", () => downloadFile(`${baseName}.geojson`, JSON.stringify(geojson, null, 2), "application/geo+json"));
 
       const orderedPoints = sortByNearest && userPos
         ? [...points].sort((a, b) => a.distMeters - b.distMeters)
@@ -815,7 +896,7 @@ ${wpts}
       titleEl.textContent = "Map Viewer";
       statusEl.innerHTML = "<span>Paste a GitHub Gist ID or URL</span>";
       toolbarEl.style.display = "none";
-      exportBarEl.classList.remove("open");
+      saveMenuEl.classList.remove("open");
 
       let recentHtml = "";
       try {
